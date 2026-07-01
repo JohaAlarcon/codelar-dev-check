@@ -298,14 +298,15 @@ def _parse_ai_blocks(raw: str) -> dict:
 
 
 def _build_ai_cmd(ai_cmd: str, prompt: str) -> list:
-    if ai_cmd == "gemini":
-        return ["gemini", "--allowed-mcp-server-names", "", "-p", prompt]
     return [ai_cmd, "-p", prompt]
 
 
 def run_ai_analysis(ctx_text: str, report_path: Path) -> None:
     ai_cmd = None
-    for candidate in ("gemini", "claude"):
+    candidates = ("gemini", "claude")
+    if os.getenv("AI_DISABLE_GEMINI") == "1":
+        candidates = ("claude", "gemini")
+    for candidate in candidates:
         if shutil.which(candidate):
             ai_cmd = candidate
             break
