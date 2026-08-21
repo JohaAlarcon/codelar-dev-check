@@ -16,3 +16,7 @@ Mi_Reporte_*.md
 
 # macOS
 .DS_Store
+
+# Reportes de equipo generados (datos de personas — este repo es público)
+Reporte_Equipo_*.md
+reportes/
