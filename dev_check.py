@@ -25,7 +25,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 BASE_URL = "https://api.clickup.com/api/v2"
@@ -101,11 +101,51 @@ QA_QUEUE_MAX = 5            # cola de QA que indica cuello de botella
 # Capacidad real (igual que el guardián): días hábiles colombianos − reuniones.
 HOURS_PER_DAY = 8.0
 MEETING_HOURS_SPRINT = 50.0
+# Festivos colombianos calculados (Ley Emiliani + Pascua), no una lista fija por
+# año: una lista fija degrada en silencio a "L-V sin festivos" al cambiar de año.
+_FIXED_HOLIDAYS = ((1, 1), (5, 1), (7, 20), (8, 7), (12, 8), (12, 25))
+_EMILIANI_HOLIDAYS = ((1, 6), (3, 19), (6, 29), (8, 15), (10, 12), (11, 1), (11, 11))
+_EASTER_OFFSETS = (-3, -2, 43, 64, 71)   # J.Santo, V.Santo, Ascensión, Corpus, S.Corazón
 CO_HOLIDAYS_2026 = frozenset({
     "2026-01-01", "2026-01-12", "2026-03-23", "2026-04-02", "2026-04-03", "2026-05-01",
     "2026-05-18", "2026-06-08", "2026-06-15", "2026-06-29", "2026-07-20", "2026-08-07",
     "2026-08-17", "2026-10-12", "2026-11-02", "2026-11-16", "2026-12-08", "2026-12-25",
 })
+
+def _easter_sunday(year: int) -> date:
+    """Domingo de Pascua (algoritmo de Butcher, calendario gregoriano)."""
+    a = year % 19
+    b, c = divmod(year, 100)
+    d, e = divmod(b, 4)
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = divmod(c, 4)
+    lu = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * lu) // 451
+    month = (h + lu - 7 * m + 114) // 31
+    day = ((h + lu - 7 * m + 114) % 31) + 1
+    return date(year, month, day)
+
+
+_HOLIDAY_CACHE: dict = {}
+
+
+def co_holidays(year: int) -> frozenset:
+    """Festivos colombianos del año dado, en formato 'YYYY-MM-DD'."""
+    if year in _HOLIDAY_CACHE:
+        return _HOLIDAY_CACHE[year]
+    days = {date(year, m, d) for m, d in _FIXED_HOLIDAYS}
+    days |= {date(year, m, d) + timedelta(days=(7 - date(year, m, d).weekday()) % 7)
+             for m, d in _EMILIANI_HOLIDAYS}
+    easter = _easter_sunday(year)
+    days |= {easter + timedelta(days=off) for off in _EASTER_OFFSETS}
+    _HOLIDAY_CACHE[year] = frozenset(d.isoformat() for d in days)
+    return _HOLIDAY_CACHE[year]
+
+
+assert co_holidays(2026) == CO_HOLIDAYS_2026, "co_holidays() no reproduce los festivos CO 2026"
+
 SAT_TASKS = 15
 SAT_HOURS = 80.0
 SAT_PROJECTS = 3
@@ -356,7 +396,7 @@ def business_days(start: datetime, end: datetime) -> int:
         return 0
     d, last, count = start.date(), end.date(), 0
     while d <= last:
-        if d.weekday() < 5 and d.isoformat() not in CO_HOLIDAYS_2026:
+        if d.weekday() < 5 and d.isoformat() not in co_holidays(d.year):
             count += 1
         d += timedelta(days=1)
     return count
